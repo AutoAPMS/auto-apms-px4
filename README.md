@@ -5,7 +5,16 @@
 <div align="center">
 
 <a href="https://autoapms.github.io/auto-apms-guide/concept/px4-integration">![Docs](https://img.shields.io/website?url=https%3A%2F%2Fautoapms.github.io%2Fauto-apms-guide&label=🎓Documentation)</a>
-<a href="https://doi.org/10.5281/zenodo.14790307">![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.14790307.svg)</a>
+
+[![Jazzy (apt)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/jazzy.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/jazzy.yaml?query=branch%3Arelease%2F1.17)
+[![Kilted (apt)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/kilted.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/kilted.yaml?query=branch%3Arelease%2F1.17)
+[![Lyrical (apt)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/lyrical.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/lyrical.yaml?query=branch%3Arelease%2F1.17)
+[![Rolling (apt)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling.yaml?query=branch%3Arelease%2F1.17)
+
+[![Jazzy (source)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/jazzy-source.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/jazzy-source.yaml?query=branch%3Arelease%2F1.17)
+[![Kilted (source)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/kilted-source.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/kilted-source.yaml?query=branch%3Arelease%2F1.17)
+[![Lyrical (source)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/lyrical-source.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/lyrical-source.yaml?query=branch%3Arelease%2F1.17)
+[![Rolling (source)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling-source.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling-source.yaml?query=branch%3Arelease%2F1.17)
 
 </div>
 
