@@ -199,8 +199,9 @@ Because the `behavior.*` parameters are read only, the behavior is changed throu
 candidate before committing to it**: the executor builds the candidate's tree (which validates its structure and
 instantiates its nodes) and only latches it if the build succeeds. A malformed or unresolvable behavior is rejected and
 the previously prepared one is kept, so the executor is never left without a runnable behavior. Both accept an optional
-`build_handler` (fully qualified class name; empty keeps the current one) — switching it obeys the
-`allow_other_build_handlers` option.
+`build_handler` (fully qualified class name; empty uses the current one). Another build handler builds only that
+behavior and requires the `allow_other_build_handlers` option; the executor's build handler changes only with the
+`build_handler` parameter.
 
 **`~/set_behavior` service** ([`auto_apms_interfaces/srv/SetBehavior`](https://github.com/AutoAPMS/auto-apms)) — safely
 change the current behavior *without* running it. Rejected while a behavior is running or the executor is in charge.
