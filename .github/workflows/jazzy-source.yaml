@@ -1,0 +1,52 @@
+name: Jazzy (AutoAPMS from source)
+
+# Builds against AutoAPMS from source to find incompatibilities before AutoAPMS is released. Uses the master branch
+# unless a pull request names another ref in its description with a line like 'auto-apms-ref: feature/my-change'.
+
+on:
+  push:
+    branches:
+      - "release/*"
+  pull_request:
+    branches:
+      - "**"
+    types: [opened, synchronize, reopened, edited]
+  schedule:
+    - cron: "17 3 * * 1" # Weekly, to notice changes on AutoAPMS master
+  workflow_dispatch:
+    inputs:
+      auto_apms_ref:
+        description: "Branch, tag or commit of AutoAPMS/auto-apms"
+        required: false
+        default: master
+
+jobs:
+  auto_apms_ref:
+    name: Select AutoAPMS ref
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.select.outputs.ref }}
+    steps:
+      - id: select
+        shell: bash
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          DISPATCH_REF: ${{ inputs.auto_apms_ref }}
+        run: |
+          ref="$DISPATCH_REF"
+          if [ -z "$ref" ]; then
+            ref=$(printf '%s\n' "$PR_BODY" | sed -nE 's/^[[:space:]]*auto-apms-ref:[[:space:]]*([^[:space:]]+).*/\1/p' | head -n 1)
+          fi
+          echo "ref=${ref:-master}" >> "$GITHUB_OUTPUT"
+
+  build_and_test:
+    needs: auto_apms_ref
+    uses: AutoAPMS/auto-apms/.github/workflows/build-and-test-reusable.yaml@master
+    with:
+      ros_distribution: jazzy
+      docker_image: ubuntu:noble
+      package_name: |
+        auto_apms_px4
+        auto_apms_px4_interfaces
+      vcs_repo_file_url: ${GITHUB_WORKSPACE}/dependencies.repos
+      auto_apms_ref: ${{ needs.auto_apms_ref.outputs.ref }}
