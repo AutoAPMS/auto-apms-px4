@@ -11,8 +11,6 @@ on:
     branches:
       - "**"
     types: [opened, synchronize, reopened, edited]
-  schedule:
-    - cron: "17 3 * * 1" # Weekly, to notice changes on AutoAPMS master
   workflow_dispatch:
     inputs:
       auto_apms_ref:
