@@ -9,8 +9,6 @@ python3 <auto-apms>/tools/make_integration_banner.py \
 <p align="center">
   <a href="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/jazzy-source.yaml?query=branch%3Arelease%2F1.17"><img alt="Jazzy (source)" src="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/jazzy-source.yaml/badge.svg?branch=release/1.17"></a>
   <a href="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/kilted-source.yaml?query=branch%3Arelease%2F1.17"><img alt="Kilted (source)" src="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/kilted-source.yaml/badge.svg?branch=release/1.17"></a>
-  <a href="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/lyrical-source.yaml?query=branch%3Arelease%2F1.17"><img alt="Lyrical (source)" src="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/lyrical-source.yaml/badge.svg?branch=release/1.17"></a>
-  <a href="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling-source.yaml?query=branch%3Arelease%2F1.17"><img alt="Rolling (source)" src="https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling-source.yaml/badge.svg?branch=release/1.17"></a>
 </p>
 
 This package connects [PX4 Autopilot](https://px4.io/) with [AutoAPMS](https://github.com/AutoAPMS/auto-apms). A companion computer orchestrates the vehicle from behavior trees and can register its own PX4 modes, while PX4 keeps the last word: failsafes, RC override and the GCS work as without AutoAPMS. Everything builds on the [PX4 ROS 2 Control Interface](https://docs.px4.io/main/en/ros2/px4_ros2_control_interface.html), so no firmware changes are needed.
@@ -43,7 +41,8 @@ All nodes are registered under the node manifest `auto_apms_px4::behavior_tree_n
 
 ## Usage
 
-The branches follow the PX4 release branches (`release/1.17`, ...). Use the branch that matches your firmware, and the same branch of [px4_msgs](https://github.com/PX4/px4_msgs) and [px4-ros2-interface-lib](https://github.com/Auterion/px4-ros2-interface-lib). [dependencies.repos](dependencies.repos) pins them:
+> [!NOTE]
+> This repository follows the branch naming of the PX4 ecosystem (`release/1.17`, ...). Check out the branch that matches your PX4 firmware, and use the same branch for [px4_msgs](https://github.com/PX4/px4_msgs) and [px4-ros2-interface-lib](https://github.com/Auterion/px4-ros2-interface-lib). [dependencies.repos](dependencies.repos) pins these dependencies for CI and should be used for local development as well.
 
 ```bash
 cd ~/ros2_ws/src
@@ -63,7 +62,7 @@ Arm the vehicle and select the mode *AutoAPMS Behavior* in the GCS to run the be
 
 ## Supported distributions
 
-Jazzy, Kilted, Lyrical and Rolling. The workflows build against AutoAPMS `master` from source, together with the PX4 dependencies from [dependencies.repos](dependencies.repos).
+Jazzy and Kilted, the ROS 2 distributions supported upstream by PX4. The workflows build against AutoAPMS `master` from source, together with the PX4 dependencies from [dependencies.repos](dependencies.repos).
 
 ## License
 
