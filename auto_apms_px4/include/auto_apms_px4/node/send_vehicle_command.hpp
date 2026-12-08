@@ -41,9 +41,15 @@ namespace auto_apms_px4
  * `command` id (and possibly some parameters) and exposing a friendlier port vocabulary.
  *
  * It derives from the generic `RosActionNodeBase` and runs its own two-phase state machine in `tick()`: on the first
- * tick (status IDLE) it publishes the command and starts waiting; on every subsequent tick (status RUNNING) it checks
- * for PX4's reply on `fmu/out/vehicle_command_ack`. It returns SUCCESS once an acknowledgement for this command is
- * received with result `ACCEPTED` (or `IN_PROGRESS`), and FAILURE if the command is rejected/denied or no
+ * tick (status IDLE) it builds the command and starts waiting; on every subsequent tick (status RUNNING) it checks
+ * for PX4's reply on `fmu/out/vehicle_command_ack`. Like a MAVLink ground station, it delivers the command reliably
+ * over the lossy link: it publishes only once the command topic has a subscriber (a message sent before DDS discovery
+ * has matched the publisher is lost) and resends the command with an incremented `confirmation` field every 0.5 s until
+ * an acknowledgement arrives. All commands sent this way must therefore be safe to repeat, which holds for PX4's
+ * command handling (arming an armed vehicle or selecting the active mode is acknowledged as accepted).
+ *
+ * The node returns SUCCESS once an acknowledgement for this command is received with result `ACCEPTED` (or
+ * `IN_PROGRESS`), and FAILURE if the command is rejected/denied or no
  * acknowledgement arrives within the timeout (derived from the registration option `request_timeout`). This validation
  * is built into the node so that a silently rejected command fails the behavior instead of leaving a downstream wait
  * loop hanging forever.
@@ -72,6 +78,9 @@ public:
   static constexpr auto PORT_KEY_CONFIRMATION = "confirmation";
   static constexpr auto PORT_KEY_TARGET_SYSTEM = "target_system";
   static constexpr auto PORT_KEY_TARGET_COMPONENT = "target_component";
+
+  /// Interval [s] after which an unacknowledged command is sent again.
+  static constexpr double RESEND_INTERVAL_S = 0.5;
 
   SendVehicleCommand(const std::string & instance_name, const Config & config, const Context & context);
 
@@ -133,6 +142,9 @@ private:
    */
   std::string resolveCommandTopicName();
 
+  /// Publish the command if a subscriber is connected and the resend interval has passed. Returns true if published.
+  bool transmit();
+
   /// Command publisher shared across command nodes publishing on the same topic (from the shared-entity registry).
   rclcpp::Publisher<px4_msgs::msg::VehicleCommand>::SharedPtr command_pub_;
   /// Acknowledgement subscription shared across all command nodes (from the shared-entity registry).
@@ -143,7 +155,12 @@ private:
   /// Latest acknowledgement matching the in-flight command (set asynchronously by the subscription callback).
   std::shared_ptr<px4_msgs::msg::VehicleCommandAck> last_ack_;
   bool waiting_for_ack_ = false;
+  /// Time the node started sending (first tick); the timeout counts from here.
   rclcpp::Time send_time_;
+  /// Time of the latest transmission; only valid if transmissions_ > 0.
+  rclcpp::Time last_transmission_time_;
+  /// Number of transmissions of the in-flight command.
+  unsigned int transmissions_ = 0;
   double ack_timeout_s_;
 };
 

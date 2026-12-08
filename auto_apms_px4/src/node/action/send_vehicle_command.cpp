@@ -182,6 +182,25 @@ uint16_t SendVehicleCommand::resolveSourceComponent()
   return static_cast<uint16_t>(source_component);
 }
 
+bool SendVehicleCommand::transmit()
+{
+  // A message published before DDS discovery has matched the publisher with PX4's subscriber is silently dropped, so
+  // hold the command back until a subscriber is connected.
+  if (command_pub_->get_subscription_count() == 0) return false;
+  const rclcpp::Time now = context_.getCurrentTime();
+  if (transmissions_ > 0 && (now - last_transmission_time_).seconds() < RESEND_INTERVAL_S) return false;
+
+  // Like MAVLink, mark retransmissions by incrementing the confirmation field.
+  if (transmissions_ > 0 && tx_msg_.confirmation < 255) tx_msg_.confirmation++;
+  command_pub_->publish(tx_msg_);
+  last_transmission_time_ = now;
+  transmissions_++;
+  RCLCPP_DEBUG(
+    logger_, "%s - Sent VehicleCommand %u (transmission %u) and waiting for acknowledgement (timeout %.2fs).",
+    context_.getFullyQualifiedTreeNodeName(this).c_str(), tx_msg_.command, transmissions_, ack_timeout_s_);
+  return true;
+}
+
 BT::NodeStatus SendVehicleCommand::tick()
 {
   if (!rclcpp::ok()) {
@@ -189,7 +208,7 @@ BT::NodeStatus SendVehicleCommand::tick()
     return BT::NodeStatus::FAILURE;
   }
 
-  // Phase 1 (first tick, status IDLE): build and publish the command, then start waiting for the acknowledgement.
+  // Phase 1 (first tick, status IDLE): build the command and send it as soon as the command topic has a subscriber.
   if (status() == BT::NodeStatus::IDLE) {
     setStatus(BT::NodeStatus::RUNNING);
 
@@ -198,24 +217,21 @@ BT::NodeStatus SendVehicleCommand::tick()
     last_ack_.reset();
     waiting_for_ack_ = true;
     send_time_ = context_.getCurrentTime();
-    command_pub_->publish(tx_msg_);
-
-    RCLCPP_DEBUG(
-      logger_, "%s - Sent VehicleCommand %u and waiting for acknowledgement (timeout %.2fs).",
-      context_.getFullyQualifiedTreeNodeName(this).c_str(), tx_msg_.command, ack_timeout_s_);
-
+    transmissions_ = 0;
+    transmit();
     return BT::NodeStatus::RUNNING;
   }
 
-  // Phase 2 (subsequent ticks, status RUNNING): wait for the matching acknowledgement or time out.
+  // Phase 2 (subsequent ticks, status RUNNING): wait for the matching acknowledgement, resending the command
+  // periodically, or time out.
   if (last_ack_) {
     const uint8_t result = last_ack_->result;
     waiting_for_ack_ = false;
     using Ack = px4_msgs::msg::VehicleCommandAck;
     if (result == Ack::VEHICLE_CMD_RESULT_ACCEPTED || result == Ack::VEHICLE_CMD_RESULT_IN_PROGRESS) {
       RCLCPP_DEBUG(
-        logger_, "%s - VehicleCommand %u accepted (result %u).", context_.getFullyQualifiedTreeNodeName(this).c_str(),
-        tx_msg_.command, result);
+        logger_, "%s - VehicleCommand %u accepted (result %u) after %u transmission(s).",
+        context_.getFullyQualifiedTreeNodeName(this).c_str(), tx_msg_.command, result, transmissions_);
       return BT::NodeStatus::SUCCESS;
     }
     RCLCPP_ERROR(
@@ -226,12 +242,20 @@ BT::NodeStatus SendVehicleCommand::tick()
 
   if ((context_.getCurrentTime() - send_time_).seconds() > ack_timeout_s_) {
     waiting_for_ack_ = false;
-    RCLCPP_ERROR(
-      logger_, "%s - Timed out after %.2fs waiting for acknowledgement of VehicleCommand %u.",
-      context_.getFullyQualifiedTreeNodeName(this).c_str(), ack_timeout_s_, tx_msg_.command);
+    if (transmissions_ == 0) {
+      RCLCPP_ERROR(
+        logger_, "%s - Timed out after %.2fs: no subscriber on '%s', so VehicleCommand %u was never sent.",
+        context_.getFullyQualifiedTreeNodeName(this).c_str(), ack_timeout_s_, command_pub_->get_topic_name(),
+        tx_msg_.command);
+    } else {
+      RCLCPP_ERROR(
+        logger_, "%s - Timed out after %.2fs waiting for acknowledgement of VehicleCommand %u (%u transmissions).",
+        context_.getFullyQualifiedTreeNodeName(this).c_str(), ack_timeout_s_, tx_msg_.command, transmissions_);
+    }
     return BT::NodeStatus::FAILURE;
   }
 
+  transmit();
   return BT::NodeStatus::RUNNING;
 }
 
@@ -239,6 +263,7 @@ void SendVehicleCommand::halt()
 {
   // Stop waiting and drop any pending acknowledgement, then return to IDLE so a later tick starts a fresh send.
   waiting_for_ack_ = false;
+  transmissions_ = 0;
   last_ack_.reset();
   resetStatus();
 }
