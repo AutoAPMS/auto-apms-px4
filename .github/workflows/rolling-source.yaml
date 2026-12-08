@@ -1,4 +1,4 @@
-name: Jazzy (AutoAPMS from source)
+name: Rolling (AutoAPMS from source)
 
 # Builds against AutoAPMS from source to find incompatibilities before AutoAPMS is released. Uses the master branch
 # unless a pull request names another ref in its description with a line like 'auto-apms-ref: feature/my-change'.
@@ -41,8 +41,9 @@ jobs:
     needs: auto_apms_ref
     uses: AutoAPMS/auto-apms/.github/workflows/build-and-test-reusable.yaml@master
     with:
-      ros_distribution: jazzy
-      docker_image: ubuntu:noble
+      ros_distribution: rolling
+      docker_image: ubuntu:resolute
+      use_ros2_testing: true # The main apt repository lags behind for Rolling
       package_name: |
         auto_apms_px4
         auto_apms_px4_interfaces
