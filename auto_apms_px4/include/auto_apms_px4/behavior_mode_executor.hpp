@@ -45,7 +45,8 @@ namespace auto_apms_px4
 struct BehaviorSpec
 {
   std::string build_request;  ///< Behavior build request (e.g. a registered behavior resource identity or XML).
-  std::string build_handler;  ///< Fully qualified class name of the build handler plugin (empty keeps the current one).
+  std::string build_handler;  ///< Fully qualified class name of the build handler plugin for this behavior (empty: the
+                              ///< current one).
   std::string entry_point;    ///< Single point of entry for behavior execution.
   std::string node_manifest;  ///< Encoded node manifest specifying additional nodes to load.
 };
@@ -149,9 +150,10 @@ public:
    * @brief Build the current behavior tree and keep it detached, ready to be executed on the next activation.
    *
    * Builds the tree for the currently set behavior (see setBehavior) via the in-process executor's
-   * makeTreeConstructor. This is the expensive step (it instantiates the ROS 2 waitables of the behavior tree nodes)
-   * and is intentionally kept off the activation path: it is called once when the node is constructed (before FMU
-   * registration, so a build failure prevents the mode from being registered) and again after every run.
+   * makeTreeConstructorWithBuildHandler. This is the expensive step (it instantiates the ROS 2 waitables of the
+   * behavior tree nodes) and is intentionally kept off the activation path: it is called once when the node is
+   * constructed (before FMU registration, so a build failure prevents the mode from being registered) and again after
+   * every run.
    * @throw std::exception if the tree cannot be built (e.g. an invalid build request).
    */
   void prepareTree();
@@ -201,7 +203,7 @@ private:
    * @brief Build a detached behavior tree for @p spec.
    *
    * Publishes the mode-executor-active flag on the global blackboard (so the behavior tree nodes pick it up as they
-   * construct) and builds the tree via the in-process executor's makeTreeConstructor.
+   * construct) and builds the tree via the in-process executor's makeTreeConstructorWithBuildHandler.
    * @throw std::exception if the tree cannot be built.
    */
   std::unique_ptr<auto_apms_behavior_tree::Tree> buildTree(const BehaviorSpec & spec);
@@ -282,12 +284,12 @@ private:
   static px4_ros2::ModeExecutorBase::Settings::Activation activationFromString(const std::string & str);
 
   /**
-   * @brief Apply the candidate's build handler (if any) and verify-and-latch the behavior.
+   * @brief Verify and latch a behavior, built with its own build handler.
    *
-   * Mirrors the standard executor's goal handling: a non-empty `build_handler` is loaded when the
-   * `allow_other_build_handlers` option is enabled, and otherwise only accepted if it equals the current handler. The
-   * behavior is then verified and latched via BehaviorModeExecutor::setBehavior. If verification fails after the
-   * handler was switched, the previous handler is restored so a rejected change leaves executor state untouched.
+   * Mirrors the standard executor's goal handling: a `build_handler` other than the current one builds this behavior
+   * only (also when its tree is rebuilt later) and is accepted only if the `allow_other_build_handlers` option is
+   * enabled. The executor's build handler changes only with the `build_handler` parameter. The behavior is verified and
+   * latched via BehaviorModeExecutor::setBehavior.
    * @param candidate Behavior to apply (its `build_handler` is resolved to the effective handler on success).
    * @param[out] message Diagnostic detail on failure.
    * @return `true` if the behavior was verified and set, `false` otherwise.

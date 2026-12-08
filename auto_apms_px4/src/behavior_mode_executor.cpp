@@ -175,8 +175,8 @@ std::unique_ptr<auto_apms_behavior_tree::Tree> BehaviorModeExecutor::buildTree(c
   // nodes. The tree is kept detached until the next activation hands it to the executor. Its blackboard is rooted at
   // the executor's global blackboard so that '@'-prefixed entries resolve at runtime (mirroring what
   // TreeExecutorBase::startExecution does for the TreeConstructor overloads).
-  const auto_apms_behavior_tree::TreeConstructor make_tree =
-    behavior_executor_.makeTreeConstructor(spec.build_request, spec.entry_point, node_manifest);
+  const auto_apms_behavior_tree::TreeConstructor make_tree = behavior_executor_.makeTreeConstructorWithBuildHandler(
+    spec.build_handler, spec.build_request, spec.entry_point, node_manifest);
   const auto_apms_behavior_tree::TreeBlackboardSharedPtr main_tree_bb_ptr =
     auto_apms_behavior_tree::TreeBlackboard::create(behavior_executor_.getGlobalBlackboardPtr());
   return std::make_unique<auto_apms_behavior_tree::Tree>(make_tree(main_tree_bb_ptr));
@@ -358,43 +358,19 @@ BehaviorModeExecutorNode::BehaviorModeExecutorNode(const rclcpp::NodeOptions & o
 
 bool BehaviorModeExecutorNode::applyBehavior(BehaviorSpec candidate, std::string & message)
 {
-  // Apply the requested build handler (mirroring the standard executor's goal handling), remembering the previous one
-  // so it can be restored if the subsequent build fails.
-  const std::string previous_handler = current_build_handler_name_;
-  bool switched = false;
-  if (!candidate.build_handler.empty() && candidate.build_handler != current_build_handler_name_) {
-    if (!getExecutorParameters().allow_other_build_handlers) {
-      message = "Build handler '" + candidate.build_handler +
-                "' rejected: the 'Allow other build handlers' option is "
-                "disabled (current: '" +
-                current_build_handler_name_ + "')";
-      RCLCPP_WARN(logger_, "%s", message.c_str());
-      return false;
-    }
-    try {
-      loadBuildHandler(candidate.build_handler);
-      switched = true;
-    } catch (const std::exception & e) {
-      message = std::string("Failed to load build handler '") + candidate.build_handler + "': " + e.what();
-      RCLCPP_WARN(logger_, "%s", message.c_str());
-      return false;
-    }
+  // A build handler named by the request builds this behavior only (also when its tree is rebuilt later); the
+  // executor's build handler changes only with the 'build_handler' parameter.
+  if (candidate.build_handler.empty()) {
+    candidate.build_handler = current_build_handler_name_;
+  } else if (
+    candidate.build_handler != current_build_handler_name_ && !getExecutorParameters().allow_other_build_handlers) {
+    message = "Build handler '" + candidate.build_handler +
+              "' rejected: the 'Allow other build handlers' option is disabled (current: '" +
+              current_build_handler_name_ + "')";
+    RCLCPP_WARN(logger_, "%s", message.c_str());
+    return false;
   }
-
-  // Record the effective handler so the latched spec reflects reality even when the request kept the current one.
-  candidate.build_handler = current_build_handler_name_;
-
-  if (mode_executor_ptr_->setBehavior(candidate, message)) return true;
-
-  // Verification failed: undo the handler switch so executor state is left untouched.
-  if (switched) {
-    try {
-      loadBuildHandler(previous_handler);
-    } catch (const std::exception & e) {
-      RCLCPP_ERROR(logger_, "Failed to restore previous build handler '%s': %s", previous_handler.c_str(), e.what());
-    }
-  }
-  return false;
+  return mode_executor_ptr_->setBehavior(candidate, message);
 }
 
 void BehaviorModeExecutorNode::handleSetBehavior(
