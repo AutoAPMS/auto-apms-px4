@@ -23,4 +23,48 @@
     </Sequence>
   </BehaviorTree>
 
+  <!--
+    Fly to a local position using vehicle commands only, without the skills.
+
+    The target is taken from the blackboard entries 'x' (north), 'y' (east) and 'z' (down) [m] in PX4's local frame,
+    like the vector of GoToLocal. SendCmdDoReposition expects a global position, so the tree offsets the current global
+    position by the difference between target and current local position. PX4 then flies there in its own Hold mode.
+    The reposition command does not wait for arrival, so the tree polls the local position until the vehicle is within
+    0.5 m horizontally. The Sleep returns RUNNING and lets the executor process new position messages between checks.
+    Include it with <include autoapms="auto_apms_px4::example::Reposition"/> and use it with _autoremap="true".
+  -->
+  <BehaviorTree ID="Reposition">
+    <Sequence>
+      <GetLocalPosition north="{pos_n}"
+                        east="{pos_e}"
+                        down="{pos_d}"/>
+      <GetGlobalPosition lat="{lat}"
+                         lon="{lon}"
+                         alt="{alt}"/>
+      <Script code="dn := x - pos_n; de := y - pos_e; dd := z - pos_d"/>
+      <OffsetGlobalPosition lat="{lat}"
+                            lon="{lon}"
+                            alt="{alt}"
+                            north="{dn}"
+                            east="{de}"
+                            down="{dd}"
+                            target_lat="{target_lat}"
+                            target_lon="{target_lon}"
+                            target_alt="{target_alt}"/>
+      <SendCmdDoReposition latitude="{target_lat}"
+                           longitude="{target_lon}"
+                           altitude="{target_alt}"
+                           ground_speed="3"/>
+      <RetryUntilSuccessful num_attempts="-1">
+        <Sequence>
+          <Sleep msec="200"/>
+          <GetLocalPosition north="{pos_n}"
+                            east="{pos_e}"
+                            down="{pos_d}"/>
+          <ScriptCondition code="(pos_n - x) * (pos_n - x) + (pos_e - y) * (pos_e - y) &lt; 0.25"/>
+        </Sequence>
+      </RetryUntilSuccessful>
+    </Sequence>
+  </BehaviorTree>
+
 </root>
