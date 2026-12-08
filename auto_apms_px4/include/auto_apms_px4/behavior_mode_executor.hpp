@@ -164,12 +164,13 @@ public:
    * Builds the candidate behavior's tree exactly as prepareTree() does. Building validates the tree structure and
    * instantiates its nodes, so a malformed or unresolvable behavior fails here. On success the freshly built tree and
    * the candidate spec are latched atomically (they become what the next activation runs); on failure the previously
-   * prepared tree and spec are left untouched.
+   * prepared tree and spec are left untouched. A candidate without a build handler gets the one that is currently
+   * loaded; another build handler builds this behavior only (if the `allow_other_build_handlers` option allows it).
    * @param candidate Behavior to verify and set.
    * @param[out] message Diagnostic detail on failure (the build error).
    * @return `true` if the candidate was verified and set, `false` otherwise.
    */
-  bool setBehavior(const BehaviorSpec & candidate, std::string & message);
+  bool setBehavior(BehaviorSpec candidate, std::string & message);
 
   /**
    * @brief Request activation of the owned mode from ROS 2 and wait until it is confirmed in charge.
@@ -282,19 +283,6 @@ protected:
 
 private:
   static px4_ros2::ModeExecutorBase::Settings::Activation activationFromString(const std::string & str);
-
-  /**
-   * @brief Verify and latch a behavior, built with its own build handler.
-   *
-   * Mirrors the standard executor's goal handling: a `build_handler` other than the current one builds this behavior
-   * only (also when its tree is rebuilt later) and is accepted only if the `allow_other_build_handlers` option is
-   * enabled. The executor's build handler changes only with the `build_handler` parameter. The behavior is verified and
-   * latched via BehaviorModeExecutor::setBehavior.
-   * @param candidate Behavior to apply (its `build_handler` is resolved to the effective handler on success).
-   * @param[out] message Diagnostic detail on failure.
-   * @return `true` if the behavior was verified and set, `false` otherwise.
-   */
-  bool applyBehavior(BehaviorSpec candidate, std::string & message);
 
   /* set_behavior service */
   void handleSetBehavior(
