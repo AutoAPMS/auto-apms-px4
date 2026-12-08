@@ -1,7 +1,11 @@
-<p align="center">
-  <img width="30%" src="https://github.com/PX4/PX4-graphics/blob/master/PX4_Logo_Black_RGB.png?raw=true">
-  <img width="50%" src="https://autoapms.github.io/auto-apms-guide/logo/autoapms_logo.svg">
-</p>
+<!-- Banner: generated with tools/make_integration_banner.py from https://github.com/AutoAPMS/auto-apms, run from this repository root:
+python3 <auto-apms>/tools/make_integration_banner.py \
+  --title 'PX4 Missions' --subtitle 'A modular mission architecture for PX4 using ROS 2' \
+  --chip 'Custom PX4 modes' --chip 'Mode executor' --chip 'BT nodes' \
+  --icon https://raw.githubusercontent.com/PX4/PX4-graphics/master/PX4_Logo_Black_RGB.svg -o docs/banner.svg
+-->
+<p align="center"><img src="docs/banner.svg" alt="AutoAPMS PX4 Missions: A modular mission architecture for PX4 using ROS 2" width="100%"></p>
+
 <div align="center">
 
 <a href="https://autoapms.github.io/auto-apms-guide/concept/px4-integration">![Docs](https://img.shields.io/website?url=https%3A%2F%2Fautoapms.github.io%2Fauto-apms-guide&label=🎓Documentation)</a>
@@ -17,10 +21,6 @@
 [![Rolling (source)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling-source.yaml/badge.svg?branch=release/1.17)](https://github.com/AutoAPMS/auto-apms-px4/actions/workflows/rolling-source.yaml?query=branch%3Arelease%2F1.17)
 
 </div>
-
-# auto_apms_px4
-
-**A modular Mission Architecture for PX4 Autopilot using ROS 2**
 
 This projects integrates the [PX4 Autopilot](https://px4.io/) with [AutoAPMS](https://github.com/AutoAPMS/auto-apms). It offers an architecture and tooling to allow a companion computer register custom PX4 modes and orchestrate everything from a behavior tree using ROS 2.
 
