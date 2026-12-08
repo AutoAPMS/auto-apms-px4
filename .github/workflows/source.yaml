@@ -1,4 +1,4 @@
-name: Rolling (AutoAPMS from source)
+name: AutoAPMS from source
 
 # Builds against AutoAPMS from source to find incompatibilities before AutoAPMS is released. Uses the master branch
 # unless a pull request names another ref in its description with a line like 'auto-apms-ref: feature/my-change'.
@@ -39,11 +39,24 @@ jobs:
 
   build_and_test:
     needs: auto_apms_ref
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ros_distribution: jazzy
+            docker_image: ubuntu:noble
+          - ros_distribution: kilted
+            docker_image: ubuntu:noble
+          - ros_distribution: lyrical
+            docker_image: ubuntu:resolute
+          - ros_distribution: rolling
+            docker_image: ubuntu:resolute
+            use_ros2_testing: true # The main apt repository lags behind for Rolling
     uses: AutoAPMS/auto-apms/.github/workflows/build-and-test-reusable.yaml@master
     with:
-      ros_distribution: rolling
-      docker_image: ubuntu:resolute
-      use_ros2_testing: true # The main apt repository lags behind for Rolling
+      ros_distribution: ${{ matrix.ros_distribution }}
+      docker_image: ${{ matrix.docker_image }}
+      use_ros2_testing: ${{ matrix.use_ros2_testing || false }}
       package_name: |
         auto_apms_px4
         auto_apms_px4_interfaces
