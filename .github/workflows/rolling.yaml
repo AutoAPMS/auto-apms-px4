@@ -1,4 +1,4 @@
-name: Rolling
+name: Rolling (apt)
 
 on:
   push:

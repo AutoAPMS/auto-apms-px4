@@ -1,4 +1,4 @@
-name: Lyrical
+name: Lyrical (apt)
 
 on:
   push:

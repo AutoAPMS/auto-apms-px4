@@ -1,4 +1,4 @@
-name: Jazzy
+name: Jazzy (apt)
 
 on:
   push:

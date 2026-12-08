@@ -1,0 +1,31 @@
+name: Jazzy (source)
+
+# Builds against AutoAPMS from source to find incompatibilities before AutoAPMS is released. Uses the master branch
+# unless a pull request names another ref in its description with a line like 'auto-apms-ref: feature/my-change'.
+
+on:
+  push:
+    branches:
+      - "release/*"
+  pull_request:
+    branches:
+      - "**"
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+    inputs:
+      auto_apms_ref:
+        description: "Branch, tag or commit of AutoAPMS/auto-apms"
+        required: false
+        default: master
+
+jobs:
+  build_and_test:
+    uses: AutoAPMS/auto-apms/.github/workflows/build-and-test-reusable.yaml@master
+    with:
+      ros_distribution: jazzy
+      docker_image: ubuntu:noble
+      package_name: |
+        auto_apms_px4
+        auto_apms_px4_interfaces
+      vcs_repo_file_url: ${GITHUB_WORKSPACE}/dependencies.repos
+      auto_apms_ref: ${{ inputs.auto_apms_ref || 'master' }}
