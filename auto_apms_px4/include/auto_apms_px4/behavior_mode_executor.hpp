@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 
+#include "auto_apms_behavior_tree/executor/behavior_spec.hpp"
 #include "auto_apms_behavior_tree/executor/generic_executor_node.hpp"
 #include "auto_apms_interfaces/action/start_tree_executor.hpp"
 #include "auto_apms_interfaces/srv/set_behavior.hpp"
@@ -34,22 +35,6 @@
 
 namespace auto_apms_px4
 {
-
-/**
- * @ingroup auto_apms_px4
- * @brief Which behavior to run and how to build it.
- *
- * Mirrors the relevant fields of the `auto_apms_interfaces::action::StartTreeExecutor` goal. The behavior is always
- * assembled from standard AutoAPMS behavior tree nodes; no executor-specific node vocabulary is required.
- */
-struct BehaviorSpec
-{
-  std::string build_request;  ///< Behavior build request (e.g. a registered behavior resource identity or XML).
-  std::string build_handler;  ///< Fully qualified class name of the build handler plugin for this behavior (empty: the
-                              ///< current one).
-  std::string entry_point;    ///< Single point of entry for behavior execution.
-  std::string node_manifest;  ///< Encoded node manifest specifying additional nodes to load.
-};
 
 /**
  * @ingroup auto_apms_px4
@@ -140,7 +125,7 @@ public:
    */
   BehaviorModeExecutor(
     BehaviorOwnedMode & owned_mode, const px4_ros2::ModeExecutorBase::Settings & settings,
-    std::function<Config()> config_provider, BehaviorSpec initial_spec,
+    std::function<Config()> config_provider, auto_apms_behavior_tree::BehaviorSpec initial_spec,
     auto_apms_behavior_tree::GenericTreeExecutorNode & engine);
 
   void onActivate() override;
@@ -170,7 +155,7 @@ public:
    * @param[out] message Diagnostic detail on failure (the build error).
    * @return `true` if the candidate was verified and set, `false` otherwise.
    */
-  bool setBehavior(BehaviorSpec candidate, std::string & message);
+  bool setBehavior(auto_apms_behavior_tree::BehaviorSpec candidate, std::string & message);
 
   /**
    * @brief Request activation of the owned mode from ROS 2 and wait until it is confirmed in charge.
@@ -204,10 +189,10 @@ private:
    * @brief Build a detached behavior tree for @p spec.
    *
    * Publishes the mode-executor-active flag on the global blackboard (so the behavior tree nodes pick it up as they
-   * construct) and builds the tree via the in-process executor's makeTreeConstructorWithBuildHandler.
+   * construct) and builds the tree via the in-process executor's makeTreeConstructor.
    * @throw std::exception if the tree cannot be built.
    */
-  std::unique_ptr<auto_apms_behavior_tree::Tree> buildTree(const BehaviorSpec & spec);
+  std::unique_ptr<auto_apms_behavior_tree::Tree> buildTree(const auto_apms_behavior_tree::BehaviorSpec & spec);
 
   void performReaction(CompletionReaction reaction, ExecutionResult result);
 
@@ -224,8 +209,9 @@ private:
   BehaviorOwnedMode & owned_mode_;
   auto_apms_behavior_tree::GenericTreeExecutorNode & behavior_executor_;
   std::function<Config()> config_provider_;
-  Config config_;              ///< Snapshot of the configuration, refreshed from config_provider_ on each activation.
-  BehaviorSpec current_spec_;  ///< Currently set behavior; authoritative source for what prepareTree() builds.
+  Config config_;  ///< Snapshot of the configuration, refreshed from config_provider_ on each activation.
+  auto_apms_behavior_tree::BehaviorSpec
+    current_spec_;  ///< Currently set behavior; authoritative source for what prepareTree() builds.
   VehicleCommandClient vehicle_command_client_;  ///< Used to request activation of the owned mode from ROS 2.
   /// Detached, pre-built behavior tree handed to the executor on activation (see prepareTree).
   std::unique_ptr<auto_apms_behavior_tree::Tree> prepared_tree_ptr_;

@@ -49,7 +49,7 @@ void BehaviorOwnedMode::updateSetpoint(float /*dt_s*/)
 
 BehaviorModeExecutor::BehaviorModeExecutor(
   BehaviorOwnedMode & owned_mode, const px4_ros2::ModeExecutorBase::Settings & settings,
-  std::function<Config()> config_provider, BehaviorSpec initial_spec,
+  std::function<Config()> config_provider, auto_apms_behavior_tree::BehaviorSpec initial_spec,
   auto_apms_behavior_tree::GenericTreeExecutorNode & engine)
 : px4_ros2::ModeExecutorBase(settings, owned_mode),
   node_(owned_mode.node()),
@@ -158,7 +158,8 @@ void BehaviorModeExecutor::onDeactivate(DeactivateReason reason)
   }
 }
 
-std::unique_ptr<auto_apms_behavior_tree::Tree> BehaviorModeExecutor::buildTree(const BehaviorSpec & spec)
+std::unique_ptr<auto_apms_behavior_tree::Tree> BehaviorModeExecutor::buildTree(
+  const auto_apms_behavior_tree::BehaviorSpec & spec)
 {
   // Flag that a mode executor is in charge so SendVehicleCommand routes commands through the mode-executor command
   // topic. This must be set before the tree is built below, because the command nodes latch their command topic from
@@ -166,17 +167,11 @@ std::unique_ptr<auto_apms_behavior_tree::Tree> BehaviorModeExecutor::buildTree(c
   // the lifetime of its global blackboard.
   behavior_executor_.getGlobalBlackboardPtr()->set(AUTO_APMS_PX4_MODE_EXECUTOR_ACTIVE_GLOBAL_KEY, true);
 
-  auto_apms_behavior_tree::core::NodeManifest node_manifest;
-  if (!spec.node_manifest.empty()) {
-    node_manifest = auto_apms_behavior_tree::core::NodeManifest::decode(spec.node_manifest);
-  }
-
   // Build the tree now: this is the expensive step because it instantiates the ROS 2 waitables of the behavior tree
   // nodes. The tree is kept detached until the next activation hands it to the executor. Its blackboard is rooted at
   // the executor's global blackboard so that '@'-prefixed entries resolve at runtime (mirroring what
   // TreeExecutorBase::startExecution does for the TreeConstructor overloads).
-  const auto_apms_behavior_tree::TreeConstructor make_tree = behavior_executor_.makeTreeConstructorWithBuildHandler(
-    spec.build_handler, spec.build_request, spec.entry_point, node_manifest);
+  const auto_apms_behavior_tree::TreeConstructor make_tree = behavior_executor_.makeTreeConstructor(spec);
   const auto_apms_behavior_tree::TreeBlackboardSharedPtr main_tree_bb_ptr =
     auto_apms_behavior_tree::TreeBlackboard::create(behavior_executor_.getGlobalBlackboardPtr());
   return std::make_unique<auto_apms_behavior_tree::Tree>(make_tree(main_tree_bb_ptr));
@@ -189,7 +184,7 @@ void BehaviorModeExecutor::prepareTree()
     node_.get_logger(), "Behavior tree '%s' built and ready for activation", current_spec_.build_request.c_str());
 }
 
-bool BehaviorModeExecutor::setBehavior(BehaviorSpec candidate, std::string & message)
+bool BehaviorModeExecutor::setBehavior(auto_apms_behavior_tree::BehaviorSpec candidate, std::string & message)
 {
   // A behavior without a build handler keeps the one that is loaded now, so rebuilding its tree after a run doesn't
   // depend on later changes of the 'build_handler' parameter. Another build handler builds this behavior only.
@@ -329,7 +324,7 @@ BehaviorModeExecutorNode::BehaviorModeExecutorNode(const rclcpp::NodeOptions & o
 
   owned_mode_ptr_ = std::make_unique<BehaviorOwnedMode>(*getNodePtr(), px4_ros2::ModeBase::Settings{params.mode_name});
 
-  BehaviorSpec initial_spec;
+  auto_apms_behavior_tree::BehaviorSpec initial_spec;
   initial_spec.build_request = params.behavior.build_request;
   initial_spec.build_handler = getBuildHandlerName();  // Handler loaded by the base from the 'build_handler' param.
   initial_spec.entry_point = params.behavior.entry_point;
@@ -371,11 +366,7 @@ void BehaviorModeExecutorNode::handleSetBehavior(
     return;
   }
 
-  BehaviorSpec candidate;
-  candidate.build_request = request->build_request;
-  candidate.build_handler = request->build_handler;
-  candidate.entry_point = request->entry_point;
-  candidate.node_manifest = request->node_manifest;
+  auto candidate = auto_apms_behavior_tree::BehaviorSpec::fromMessage(*request);
 
   std::string message;
   response->success = mode_executor_ptr_->setBehavior(candidate, message);
@@ -393,11 +384,7 @@ rclcpp_action::GoalResponse BehaviorModeExecutorNode::handleStartGoal(
   }
 
   // Verify and latch the behavior; reject the goal if it does not build.
-  BehaviorSpec candidate;
-  candidate.build_request = goal_ptr->build_request;
-  candidate.build_handler = goal_ptr->build_handler;
-  candidate.entry_point = goal_ptr->entry_point;
-  candidate.node_manifest = goal_ptr->node_manifest;
+  auto candidate = auto_apms_behavior_tree::BehaviorSpec::fromMessage(*goal_ptr);
 
   std::string message;
   if (!mode_executor_ptr_->setBehavior(candidate, message)) {
