@@ -1,0 +1,25 @@
+name: AutoAPMS Release (source)
+
+# Builds against a new AutoAPMS release from source as soon as it is tagged. The release workflow of AutoAPMS sends the
+# event 'autoapms-core-released'; run it by hand to check any other tag. The apt builds follow once the released
+# packages reach the ROS apt repositories.
+
+on:
+  repository_dispatch:
+    types: [autoapms-core-released]
+  workflow_dispatch:
+    inputs:
+      auto_apms_ref:
+        description: "Release tag of AutoAPMS/auto-apms"
+        required: true
+
+jobs:
+  build_and_test:
+    uses: AutoAPMS/auto-apms/.github/workflows/release-source-build-reusable.yaml@master
+    with:
+      auto_apms_ref: ${{ github.event.client_payload.version || inputs.auto_apms_ref }}
+      ros_distributions: jazzy kilted
+      package_name: |
+        auto_apms_px4
+        auto_apms_px4_interfaces
+      vcs_repo_file_url: ${GITHUB_WORKSPACE}/dependencies.repos
