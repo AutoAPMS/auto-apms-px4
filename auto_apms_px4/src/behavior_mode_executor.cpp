@@ -330,7 +330,9 @@ BehaviorModeExecutorNode::BehaviorModeExecutorNode(
     auto_apms_behavior_tree::TreeExecutorNodeOptions(options)
       .enableStrictUnkownParameterRemoval(false)
       .enableScriptingEnumParameters(false, true)
-      .enableGlobalBlackboardParameters(false, true)),
+      .enableGlobalBlackboardParameters(false, true)
+      // It would offer the behavior library under the name of this node's own service, and answer first
+      .enableSetBehaviorService(false)),
   registration_handler_(getNodePtr()),
   start_action_context_(logger_)
 {
