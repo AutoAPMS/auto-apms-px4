@@ -71,7 +71,7 @@ void BehaviorModeExecutor::onExecutionResult(ExecutionResult result)
   RCLCPP_INFO(node_.get_logger(), "Behavior execution result: %s.", auto_apms_behavior_tree::toStr(result).c_str());
 
   // If we lost charge in the meantime (pilot/failsafe), don't fight the FMU: skip the completion reaction. We still
-  // prepare a fresh tree below so the next activation stays lightweight.
+  // build a fresh tree below so the next activation stays lightweight.
   if (isInCharge()) {
     const CompletionReaction reaction =
       result == ExecutionResult::TREE_SUCCEEDED ? config_.on_completion : config_.on_failure;
@@ -82,7 +82,7 @@ void BehaviorModeExecutor::onExecutionResult(ExecutionResult result)
 
   // Rebuild the detached tree so the next time this executor is put in charge, activation does not pay the tree
   // construction cost.
-  resetPreparedTree();
+  resetNextTree();
 }
 
 BehaviorModeExecutor::CompletionReaction BehaviorModeExecutor::reactionFromString(const std::string & str)
@@ -101,18 +101,17 @@ void BehaviorModeExecutor::onActivate()
 {
   // Refresh the configuration from the current parameter values so runtime changes (e.g. via `ros2 param set`) to the
   // completion reactions and failsafe deferral take effect on this activation. The behavior itself was already built
-  // (see prepareTree).
+  // (see buildNextTree).
   config_ = config_provider_();
 
-  if (!prepared_tree_ptr_) {
+  if (!next_tree_ptr_) {
     RCLCPP_ERROR(node_.get_logger(), "Cannot start behavior: no pre-built behavior tree is available");
     onExecutionResult(ExecutionResult::ERROR);
     return;
   }
 
   RCLCPP_INFO(
-    node_.get_logger(), "Behavior executor put in charge. Starting behavior '%s'",
-    treeName(*prepared_tree_ptr_).c_str());
+    node_.get_logger(), "Behavior executor put in charge. Starting behavior '%s'", treeName(*next_tree_ptr_).c_str());
 
   if (config_.defer_failsafes) {
     if (deferFailsafesSync(true)) {
@@ -131,11 +130,11 @@ void BehaviorModeExecutor::onActivate()
   behavior_executor_.getGlobalBlackboardPtr()->set(AUTO_APMS_PX4_SOURCE_COMPONENT_GLOBAL_KEY, source_component);
 
   // Hand the pre-built tree to the executor. This only (re)creates the lightweight execution timer and starts ticking;
-  // the expensive tree construction already happened in prepareTree.
+  // the expensive tree construction already happened in buildNextTree.
   const auto executor_params = behavior_executor_.getExecutorParameters();
   try {
     behavior_executor_.startExecution(
-      std::move(prepared_tree_ptr_), executor_params.tick_rate, executor_params.groot2_port);
+      std::move(next_tree_ptr_), executor_params.tick_rate, executor_params.groot2_port);
   } catch (const std::exception & e) {
     RCLCPP_ERROR(node_.get_logger(), "Failed to start behavior: %s", e.what());
     onExecutionResult(ExecutionResult::ERROR);
@@ -158,7 +157,7 @@ void BehaviorModeExecutor::onDeactivate(DeactivateReason reason)
   }
 }
 
-void BehaviorModeExecutor::prepareTree(const std::string & entry_point, const std::string & node_manifest)
+void BehaviorModeExecutor::buildNextTree(const std::string & entry_point, const std::string & node_manifest)
 {
   // Flag that a mode executor is in charge so SendVehicleCommand routes commands through the mode-executor command
   // topic. This must be set before the tree is built below, because the command nodes latch their command topic from
@@ -177,18 +176,18 @@ void BehaviorModeExecutor::prepareTree(const std::string & entry_point, const st
   const auto_apms_behavior_tree::TreeConstructor make_tree = behavior_executor_.makeTreeConstructor(spec);
   const auto_apms_behavior_tree::TreeBlackboardSharedPtr main_tree_bb_ptr =
     auto_apms_behavior_tree::TreeBlackboard::create(behavior_executor_.getGlobalBlackboardPtr());
-  prepared_tree_ptr_ = std::make_unique<auto_apms_behavior_tree::Tree>(make_tree(main_tree_bb_ptr));
+  next_tree_ptr_ = std::make_unique<auto_apms_behavior_tree::Tree>(make_tree(main_tree_bb_ptr));
   RCLCPP_INFO(
-    node_.get_logger(), "Behavior tree '%s' built and ready for activation", treeName(*prepared_tree_ptr_).c_str());
+    node_.get_logger(), "Behavior tree '%s' built and ready for activation", treeName(*next_tree_ptr_).c_str());
 }
 
-void BehaviorModeExecutor::resetPreparedTree()
+void BehaviorModeExecutor::resetNextTree()
 {
-  prepared_tree_ptr_.reset();
+  next_tree_ptr_.reset();
   try {
-    prepareTree();
+    buildNextTree();
   } catch (const std::exception & e) {
-    RCLCPP_ERROR(node_.get_logger(), "Failed to prepare behavior tree for the next activation: %s", e.what());
+    RCLCPP_ERROR(node_.get_logger(), "Failed to build behavior tree for the next activation: %s", e.what());
   }
 }
 
@@ -272,10 +271,10 @@ BehaviorModeExecutorNode::BehaviorModeExecutorNode(
     "behavior_mode_executor",
     // Disable declaring parameters from overrides for the scripting-enum and blackboard groups (runtime/dynamic use is
     // kept). Without this the base would set automatically_declare_parameters_from_overrides(true), which declares the
-    // launch-provided `behavior.*` parameters as writable before generate_parameter_library runs - making it skip its
-    // `read_only` descriptor. With auto-declaration off, generate_parameter_library declares `behavior.*` itself (read
-    // only) while still picking up the launch-provided initial values. All other launch parameters are explicitly
-    // declared, so none rely on override auto-declaration.
+    // launch-provided `activation` and `mode_name` as writable before generate_parameter_library runs - making it skip
+    // their `read_only` descriptor. With auto-declaration off, generate_parameter_library declares them itself (read
+    // only) while still picking up the launch-provided values. All other launch parameters are explicitly declared, so
+    // none rely on override auto-declaration.
     auto_apms_behavior_tree::TreeExecutorNodeOptions(options)
       .enableStrictUnkownParameterRemoval(false)
       .enableScriptingEnumParameters(false, true)
@@ -285,10 +284,8 @@ BehaviorModeExecutorNode::BehaviorModeExecutorNode(
 {
   // Declares all behavior-specific parameters via generate_parameter_library. The listener is kept alive for the
   // lifetime of the executor (captured by the config provider below) so its parameter-validation callback stays
-  // registered and get_params() keeps reflecting runtime changes. The behavior parameters (`behavior.*`) are read
-  // only: they only set the initial behavior below. The behavior is changed at runtime exclusively through the
-  // `set_behavior` service and the `StartTreeExecutor` action. Only the reaction parameters remain writable and are
-  // re-read on each activation via the config provider.
+  // registered and get_params() keeps reflecting runtime changes. Only the reaction parameters are writable and re-read
+  // on each activation via the config provider.
   const auto param_listener_ptr = std::make_shared<behavior_mode_executor_params::ParamListener>(getNodePtr());
   const behavior_mode_executor_params::Params params = param_listener_ptr->get_params();
 
@@ -308,19 +305,12 @@ BehaviorModeExecutorNode::BehaviorModeExecutorNode(
 
   owned_mode_ptr_ = std::make_unique<BehaviorOwnedMode>(*getNodePtr(), px4_ros2::ModeBase::Settings{params.mode_name});
 
-  // Preloaded behaviors are sufficient. Without any, an empty request may still be valid for the build handler.
-  if (!params.behavior.build_request.empty() || getBehaviorLibrary().getAllTreeNames().empty()) {
-    setBehavior(
-      params.behavior.build_request, params.behavior.entry_point,
-      auto_apms_behavior_tree::core::NodeManifest::decode(params.behavior.node_manifest));
-  }
-
   mode_executor_ptr_ = make_executor(*owned_mode_ptr_, settings, std::move(config_provider), *this);
 
   // Build the initial behavior tree up front so the expensive tree construction (instantiating the behavior tree
   // nodes' ROS 2 waitables) happens here instead of on the activation path. If building fails, the exception
   // propagates and the mode is never registered with the FMU.
-  mode_executor_ptr_->prepareTree();
+  mode_executor_ptr_->buildNextTree();
 
   // Wait for the FMU and register the executor together with its owned mode
   registration_handler_.registerMode(*mode_executor_ptr_, params.mode_name);
@@ -340,10 +330,7 @@ void BehaviorModeExecutorNode::onSetBehaviorRequest()
   }
 }
 
-void BehaviorModeExecutorNode::onSetBehavior()
-{
-  if (mode_executor_ptr_) mode_executor_ptr_->prepareTree();  // The constructor prepares the initial behavior itself
-}
+void BehaviorModeExecutorNode::onSetBehavior() { mode_executor_ptr_->buildNextTree(); }
 
 rclcpp_action::GoalResponse BehaviorModeExecutorNode::handleStartGoal(
   const rclcpp_action::GoalUUID & uuid, std::shared_ptr<const StartAction::Goal> goal_ptr)
@@ -355,7 +342,7 @@ rclcpp_action::GoalResponse BehaviorModeExecutorNode::handleStartGoal(
         goal_ptr->build_handler, goal_ptr->build_request, goal_ptr->entry_point,
         auto_apms_behavior_tree::core::NodeManifest::decode(goal_ptr->node_manifest));
     } else if (goal_ptr->build_request.empty()) {
-      mode_executor_ptr_->prepareTree(goal_ptr->entry_point, goal_ptr->node_manifest);
+      mode_executor_ptr_->buildNextTree(goal_ptr->entry_point, goal_ptr->node_manifest);
     } else {
       throw std::runtime_error("A goal that starts a tree of the behavior library must not contain a build request");
     }
@@ -378,7 +365,7 @@ void BehaviorModeExecutorNode::handleStartAccept(std::shared_ptr<StartGoalHandle
   if (goal_handle_ptr->get_goal()->clear_blackboard) clearGlobalBlackboard();
 
   // Request activation of the owned mode and wait until it is confirmed active (the executor is put in charge and the
-  // prepared tree starts running). This uses the client's own wait set, so it does not depend on this node being spun
+  // built tree starts running). This uses the client's own wait set, so it does not depend on this node being spun
   // by an external executor.
   auto result_ptr = std::make_shared<StartAction::Result>();
   if (!mode_executor_ptr_->requestAndVerifyActivation()) {
@@ -387,7 +374,7 @@ void BehaviorModeExecutorNode::handleStartAccept(std::shared_ptr<StartGoalHandle
     RCLCPP_ERROR(logger_, "%s", result_ptr->message.c_str());
     goal_handle_ptr->abort(result_ptr);
     // A pilot who selects the mode later expects the behavior that was set, not a library tree this goal asked for
-    mode_executor_ptr_->resetPreparedTree();
+    mode_executor_ptr_->resetNextTree();
     return;
   }
 

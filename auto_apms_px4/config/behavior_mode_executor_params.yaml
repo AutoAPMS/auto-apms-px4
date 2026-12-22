@@ -34,23 +34,3 @@ auto_apms_px4::behavior_mode_executor_params:
     type: bool
     default_value: false
     description: "Defer FMU failsafes while a behavior is running (in-charge privilege). Applied on the next activation."
-
-  # Read-only parameters: they set the INITIAL behavior only. After startup the behavior is changed exclusively through
-  # the 'set_behavior' service or the StartTreeExecutor action, both of which verify the new behavior by building its
-  # tree (an invalid behavior is rejected and the previous one is kept).
-  behavior:
-    build_request:
-      type: string
-      default_value: ""
-      read_only: true
-      description: "Initial behavior build request. Changed at runtime via the 'set_behavior' service or the StartTreeExecutor action, not this parameter."
-    entry_point:
-      type: string
-      default_value: ""
-      read_only: true
-      description: "Initial single point of entry for behavior execution. Changed at runtime via the 'set_behavior' service or the StartTreeExecutor action, not this parameter."
-    node_manifest:
-      type: string
-      default_value: ""
-      read_only: true
-      description: "Initial encoded node manifest specifying additional behavior tree nodes to load. Changed at runtime via the 'set_behavior' service or the StartTreeExecutor action, not this parameter."

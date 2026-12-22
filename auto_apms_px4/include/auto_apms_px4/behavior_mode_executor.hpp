@@ -71,14 +71,14 @@ private:
  *
  * The mode runs the behavior that was set last in the behavior library of the in-process executor (@p engine).
  *
- * The behavior tree is built ahead of time and kept detached (see prepareTree): the potentially expensive tree
+ * The behavior tree is built ahead of time and kept detached (see buildNextTree): the potentially expensive tree
  * construction (which instantiates the ROS 2 waitables of the behavior tree nodes) happens when a behavior is set and
  * again after every run, off the activation path. When the owned mode is selected (RC switch, GCS or
  * `ActivateImmediately`), PX4 puts this executor in charge and `onActivate()` hands the pre-built tree to the
  * in-process executor via `startExecution`, so activation only recreates the lightweight execution timer and starts
  * ticking. A pilot override or failsafe triggers `onDeactivate()`, which terminates the behavior. When the behavior
  * finishes, a configurable in-charge reaction (hold/RTL/land/disarm/complete/none) is performed and a fresh tree is
- * prepared for the next activation.
+ * built for the next activation.
  *
  * The behavior itself is built from standard AutoAPMS nodes, preferably the vehicle command nodes that talk to
  * PX4 directly (skill nodes such as GoTo additionally require the PX4 skills to be running).
@@ -132,29 +132,30 @@ public:
   void onDeactivate(DeactivateReason reason) override;
 
   /**
-   * @brief Build a tree of the behavior library and keep it detached, ready to be executed on the next activation.
+   * @brief Build the tree that the next activation runs.
    *
-   * This is the expensive step (it instantiates the ROS 2 waitables of the behavior tree nodes) and is intentionally
-   * kept off the activation path. If it fails, the tree prepared before is kept.
+   * The tree comes from the behavior library and is kept detached until then. This is the expensive step (it
+   * instantiates the ROS 2 waitables of the behavior tree nodes) and is intentionally kept off the activation path. If
+   * it fails, the tree built before is kept.
    * @param entry_point Tree to build, optionally with initial blackboard values (`MyTree(key=value,...)`). If empty,
    *   the behavior that was set last.
    * @param node_manifest Encoded manifest of additional behavior tree nodes to load.
    * @throw std::exception if the tree cannot be built.
    */
-  void prepareTree(const std::string & entry_point = "", const std::string & node_manifest = "");
+  void buildNextTree(const std::string & entry_point = "", const std::string & node_manifest = "");
 
   /**
-   * @brief Replace the prepared tree with the one of the behavior that was set last.
+   * @brief Discard the tree of the next activation and build the behavior that was set last instead.
    *
-   * If this fails, the error is logged and no tree is prepared, so the next activation reports an error.
+   * If this fails, the error is logged and there is no tree to run, so the next activation reports an error.
    */
-  void resetPreparedTree();
+  void resetNextTree();
 
   /**
    * @brief Request activation of the owned mode from ROS 2 and wait until it is confirmed in charge.
    *
    * Commands the FMU to switch to the owned mode and blocks until the vehicle reports the owned mode's nav_state as
-   * active (i.e. this executor has been put in charge and onActivate() has run the prepared tree). Whether activation
+   * active (i.e. this executor has been put in charge and onActivate() has run the built tree). Whether activation
    * is granted depends on the configured activation policy and the vehicle state (e.g. it must be armed under the
    * `armed` policy).
    * @param timeout Maximum time to wait for the owned mode to become active.
@@ -195,8 +196,8 @@ private:
   std::function<Config()> config_provider_;
   Config config_;  ///< Snapshot of the configuration, refreshed from config_provider_ on each activation.
   VehicleCommandClient vehicle_command_client_;  ///< Used to request activation of the owned mode from ROS 2.
-  /// Detached, pre-built behavior tree handed to the executor on activation (see prepareTree).
-  std::unique_ptr<auto_apms_behavior_tree::Tree> prepared_tree_ptr_;
+  /// Detached, pre-built behavior tree handed to the executor on the next activation (see buildNextTree).
+  std::unique_ptr<auto_apms_behavior_tree::Tree> next_tree_ptr_;
 };
 
 /**
@@ -213,10 +214,9 @@ private:
  * - `on_completion` / `on_failure` (string, dynamic): Reaction after the behavior succeeds/fails
  *   (`hold`, `rtl`, `land`, `disarm`, `complete`, `none`).
  * - `defer_failsafes` (bool, dynamic): Defer FMU failsafes while a behavior is running.
- * - `behavior.build_request` / `behavior.entry_point` / `behavior.node_manifest` (string, read only): Behavior that is
- *   set at startup. May be omitted if `preload_behaviors` names one.
- * - `build_handler` (string), `tick_rate` (double), `groot2_port` (int): Standard behavior tree executor parameters
- *   consumed via inherited GenericTreeExecutorNode.
+ * - `preload_behaviors` (string array, read only), `build_handler` (string), `tick_rate` (double), `groot2_port` (int):
+ *   Standard behavior tree executor parameters consumed via inherited GenericTreeExecutorNode. `preload_behaviors` must
+ *   name at least one behavior resource. The mode initially runs the last one.
  *
  * This node disables GenericTreeExecutorNode's strict unkown parameter removal via
  * TreeExecutorNodeOptions so these behavior-specific parameters can coexist on the same node.

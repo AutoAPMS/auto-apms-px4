@@ -42,7 +42,7 @@ def launch_setup(context, *args, **kwargs):
                     "mode_name": LaunchConfiguration("mode_name"),
                     "on_completion": LaunchConfiguration("on_completion"),
                     "on_failure": LaunchConfiguration("on_failure"),
-                    "behavior.build_request": LaunchConfiguration("behavior"),
+                    "preload_behaviors": [LaunchConfiguration("behavior").perform(context)],
                     "build_handler": "auto_apms_behavior_tree::TreeFromResourceBuildHandler",
                 }
             ],
