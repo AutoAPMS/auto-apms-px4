@@ -15,10 +15,12 @@
 #pragma once
 
 #include <chrono>
+#include <deque>
 #include <functional>
-#include <map>
+#include <future>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "auto_apms_behavior_tree/executor/behavior_spec.hpp"
 #include "auto_apms_behavior_tree/executor/generic_executor_node.hpp"
@@ -73,7 +75,9 @@ private:
  *
  * The behavior tree is built ahead of time and kept detached (see prepareTree): the potentially expensive tree
  * construction (which instantiates the ROS 2 waitables of the behavior tree nodes) happens once when the node is
- * constructed and again after every run, off the activation path. When the owned mode is selected (RC switch, GCS or
+ * constructed and again after every run, off the activation path. Except for the first one, trees are built on their
+ * own thread, so the node keeps answering PX4 meanwhile. No behavior is ticked during a build: an
+ * activation waits for it. When the owned mode is selected (RC switch, GCS or
  * `ActivateImmediately`), PX4 puts this executor in charge and `onActivate()` hands the pre-built tree to the
  * in-process executor (@p engine) via `startExecution`, so activation only recreates the lightweight execution timer
  * and starts ticking. A pilot override or failsafe triggers `onDeactivate()`, which terminates the behavior. When the
@@ -85,6 +89,9 @@ private:
  * Before starting, the executor publishes its `VehicleCommand` source component on the global blackboard (under the
  * key configured via the `AUTO_APMS_PX4_SOURCE_COMPONENT_GLOBAL_KEY` compile definition) so that ownership-aware
  * nodes (e.g. `%SendCmdSetNavState`) can attribute their commands to the executor.
+ *
+ * To add behavior that is specific to a system, derive from this class and host it with a node derived from
+ * BehaviorModeExecutorNode.
  */
 class BehaviorModeExecutor : public px4_ros2::ModeExecutorBase
 {
@@ -136,26 +143,31 @@ public:
    *
    * Builds the tree for the currently set behavior (see setBehavior) via the in-process executor's
    * makeTreeConstructorWithBuildHandler. This is the expensive step (it instantiates the ROS 2 waitables of the
-   * behavior tree nodes) and is intentionally kept off the activation path: it is called once when the node is
-   * constructed (before FMU registration, so a build failure prevents the mode from being registered) and again after
-   * every run.
+   * behavior tree nodes) and blocks until it is done. It is called once when the node is constructed (before FMU
+   * registration, so a build failure prevents the mode from being registered).
    * @throw std::exception if the tree cannot be built (e.g. an invalid build request).
    */
   void prepareTree();
 
+  /// Called on the node's thread with the outcome of setBehavior() and, on failure, the build error.
+  using SetBehaviorCallback = std::function<void(bool success, const std::string & message)>;
+
   /**
    * @brief Verify a candidate behavior and, if valid, make it the current behavior.
    *
-   * Builds the candidate behavior's tree exactly as prepareTree() does. Building validates the tree structure and
-   * instantiates its nodes, so a malformed or unresolvable behavior fails here. On success the freshly built tree and
-   * the candidate spec are latched atomically (they become what the next activation runs); on failure the previously
-   * prepared tree and spec are left untouched. A candidate without a build handler gets the one that is currently
-   * loaded; another build handler builds this behavior only (if the `allow_other_build_handlers` option allows it).
+   * Builds the candidate behavior's tree on the build thread and returns immediately. Building validates the tree
+   * structure and instantiates its nodes, so a malformed or unresolvable behavior fails here. On success the freshly
+   * built tree and the candidate spec are latched together (they become what the next activation runs); on failure the
+   * previously prepared tree and spec are left untouched. A candidate without a build handler gets the one that is
+   * currently loaded; another build handler builds this behavior only (if the `allow_other_build_handlers` option
+   * allows it).
    * @param candidate Behavior to verify and set.
-   * @param[out] message Diagnostic detail on failure (the build error).
-   * @return `true` if the candidate was verified and set, `false` otherwise.
+   * @param on_done Receives the outcome.
    */
-  bool setBehavior(auto_apms_behavior_tree::BehaviorSpec candidate, std::string & message);
+  void setBehavior(auto_apms_behavior_tree::BehaviorSpec candidate, SetBehaviorCallback on_done);
+
+  /// Whether a tree is being built on the build thread or waits for it.
+  bool isBuilding() const { return !builds_.empty(); }
 
   /**
    * @brief Request activation of the owned mode from ROS 2 and wait until it is confirmed in charge.
@@ -194,6 +206,12 @@ private:
    */
   std::unique_ptr<auto_apms_behavior_tree::Tree> buildTree(const auto_apms_behavior_tree::BehaviorSpec & spec);
 
+  /// Queue a build of @p spec for the build thread. Its tree and spec are latched if it succeeds.
+  void startBuild(auto_apms_behavior_tree::BehaviorSpec spec, SetBehaviorCallback on_done);
+
+  /// Block until the first queued build is done, then latch its tree and report the outcome.
+  void finishBuild();
+
   void performReaction(CompletionReaction reaction, ExecutionResult result);
 
   /**
@@ -215,6 +233,18 @@ private:
   VehicleCommandClient vehicle_command_client_;  ///< Used to request activation of the owned mode from ROS 2.
   /// Detached, pre-built behavior tree handed to the executor on activation (see prepareTree).
   std::unique_ptr<auto_apms_behavior_tree::Tree> prepared_tree_ptr_;
+
+  /* Build thread. All but the build itself happens on the node's thread, so no state is shared between the two. */
+
+  struct Build
+  {
+    auto_apms_behavior_tree::BehaviorSpec spec;
+    SetBehaviorCallback on_done;
+  };
+  std::deque<Build> builds_;                  ///< The first one is running once build_ is valid.
+  rclcpp::TimerBase::SharedPtr build_timer_;  ///< Starts the builds and polls for their end. Canceled while idle.
+  /// Last member: its destructor joins the thread.
+  std::future<std::unique_ptr<auto_apms_behavior_tree::Tree>> build_;
 };
 
 /**
@@ -250,9 +280,9 @@ private:
  * - a `~/set_behavior` service (`auto_apms_interfaces::srv::SetBehavior`): safely change the current behavior without
  *   running it.
  * - a `~/start` action (`auto_apms_interfaces::action::StartTreeExecutor`): change the behavior and trigger it from
- *   ROS 2 by requesting activation of the owned mode. Activation is confirmed by waiting for the owned mode's
- *   nav_state to become active. Attached goals (`attach=true`) stay open and return the tree result on termination;
- *   detached goals succeed once activation is verified.
+ *   ROS 2 by requesting activation of the owned mode. A goal whose behavior does not build is aborted. Activation is
+ * confirmed by waiting for the owned mode's nav_state to become active. Attached goals (`attach=true`) stay open and
+ * return the tree result on termination; detached goals succeed once activation is verified.
  */
 class BehaviorModeExecutorNode : public auto_apms_behavior_tree::GenericTreeExecutorNode
 {
@@ -262,7 +292,27 @@ public:
   using StartGoalHandle = rclcpp_action::ServerGoalHandle<StartAction>;
   using SetBehaviorSrv = auto_apms_interfaces::srv::SetBehavior;
 
-  explicit BehaviorModeExecutorNode(const rclcpp::NodeOptions & options);
+  /// Creates the mode executor from the arguments of BehaviorModeExecutor's constructor.
+  using ModeExecutorFactory = std::function<std::unique_ptr<BehaviorModeExecutor>(
+    BehaviorOwnedMode &, const px4_ros2::ModeExecutorBase::Settings &, std::function<BehaviorModeExecutor::Config()>,
+    auto_apms_behavior_tree::BehaviorSpec, auto_apms_behavior_tree::GenericTreeExecutorNode &)>;
+
+  /// @brief Factory for @p ExecutorT, a class derived from BehaviorModeExecutor that inherits its constructor.
+  template <class ExecutorT>
+  static ModeExecutorFactory makeFactory()
+  {
+    return [](auto &&... args) { return std::make_unique<ExecutorT>(std::forward<decltype(args)>(args)...); };
+  }
+
+  /**
+   * @brief Constructor.
+   * @param options ROS 2 node options.
+   * @param make_executor Creates the hosted mode executor. A derived node passes `makeFactory<MyExecutor>()` to host
+   *   its own specialization of BehaviorModeExecutor.
+   */
+  explicit BehaviorModeExecutorNode(
+    const rclcpp::NodeOptions & options,
+    const ModeExecutorFactory & make_executor = makeFactory<BehaviorModeExecutor>());
 
 protected:
   void onTermination(const ExecutionResult & result) override;
@@ -272,13 +322,18 @@ private:
 
   /* set_behavior service */
   void handleSetBehavior(
-    const std::shared_ptr<SetBehaviorSrv::Request> request, std::shared_ptr<SetBehaviorSrv::Response> response);
+    std::shared_ptr<rclcpp::Service<SetBehaviorSrv>> service_ptr, std::shared_ptr<rmw_request_id_t> request_id_ptr,
+    std::shared_ptr<SetBehaviorSrv::Request> request_ptr);
 
   /* StartTreeExecutor action */
   rclcpp_action::GoalResponse handleStartGoal(
     const rclcpp_action::GoalUUID & uuid, std::shared_ptr<const StartAction::Goal> goal_ptr);
   rclcpp_action::CancelResponse handleStartCancel(std::shared_ptr<StartGoalHandle> goal_handle_ptr);
   void handleStartAccept(std::shared_ptr<StartGoalHandle> goal_handle_ptr);
+  void activateForGoal(std::shared_ptr<StartGoalHandle> goal_handle_ptr);
+
+  /// Why the behavior cannot be changed now, empty if it can.
+  std::string reasonNotToChangeBehavior();
 
   std::unique_ptr<BehaviorOwnedMode> owned_mode_ptr_;
   std::unique_ptr<BehaviorModeExecutor> mode_executor_ptr_;
@@ -287,9 +342,8 @@ private:
   rclcpp::Service<SetBehaviorSrv>::SharedPtr set_behavior_service_ptr_;
   rclcpp_action::Server<StartAction>::SharedPtr start_action_ptr_;
   StartActionContext start_action_context_;
-  /// Per-accepted-goal flags carried from goal acceptance to the accept handler.
-  std::map<rclcpp_action::GoalUUID, bool> pending_attach_;
-  std::map<rclcpp_action::GoalUUID, bool> pending_clear_blackboard_;
+  bool start_goal_pending_{false};  ///< A goal was accepted, but its behavior is not activated yet.
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr reject_parameters_while_building_ptr_;
 };
 
 }  // namespace auto_apms_px4

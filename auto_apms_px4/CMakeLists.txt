@@ -140,7 +140,6 @@ target_include_directories(${PROJECT_NAME}_behavior_mode_executor PUBLIC
 )
 target_link_libraries(${PROJECT_NAME}_behavior_mode_executor PUBLIC
   ${PROJECT_NAME}
-  behavior_mode_executor_params
   rclcpp::rclcpp
   rclcpp_components::component
   px4_ros2_cpp::px4_ros2_cpp
@@ -148,6 +147,9 @@ target_link_libraries(${PROJECT_NAME}_behavior_mode_executor PUBLIC
   auto_apms_util::auto_apms_util
   auto_apms_behavior_tree::auto_apms_behavior_tree
   ${auto_apms_interfaces_TARGETS}
+)
+target_link_libraries(${PROJECT_NAME}_behavior_mode_executor PRIVATE
+  behavior_mode_executor_params
 )
 
 target_compile_definitions(${PROJECT_NAME}_behavior_mode_executor PRIVATE
@@ -258,6 +260,7 @@ install(
 install(
   TARGETS
   ${PROJECT_NAME}
+  ${PROJECT_NAME}_behavior_mode_executor # Exported so that other packages can derive from the executor
   EXPORT export_${PROJECT_NAME}
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
@@ -275,6 +278,7 @@ ament_export_dependencies(
   px4_ros2_cpp
   eigen3_cmake_module
   Eigen3
+  auto_apms_interfaces
   auto_apms_px4_interfaces
   auto_apms_util
   auto_apms_behavior_tree_core # For the generated node model header
@@ -285,7 +289,6 @@ ament_export_dependencies(
 install(
   TARGETS
   ${PROJECT_NAME}_skills
-  ${PROJECT_NAME}_behavior_mode_executor
   ${PROJECT_NAME}_behavior_tree_nodes
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
