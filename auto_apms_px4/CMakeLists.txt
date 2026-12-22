@@ -62,9 +62,12 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   ${auto_apms_px4_interfaces_TARGETS}
 )
 # SendVehicleCommand resolves the in-charge mode executor's VehicleCommand source component from this global
-# blackboard entry. Single source of truth for the key (also consumed by the behavior mode executor, below).
-target_compile_definitions(${PROJECT_NAME} PRIVATE
+# blackboard entry. Single source of truth for the key (also consumed by the behavior mode executor, below). Public, so
+# that nodes of other packages that make another process command PX4 can pass the source component on.
+target_compile_definitions(${PROJECT_NAME}
+  PUBLIC
   AUTO_APMS_PX4_SOURCE_COMPONENT_GLOBAL_KEY="${AUTO_APMS_PX4_SOURCE_COMPONENT_GLOBAL_KEY}"
+  PRIVATE
   AUTO_APMS_PX4_MODE_EXECUTOR_ACTIVE_GLOBAL_KEY="${AUTO_APMS_PX4_MODE_EXECUTOR_ACTIVE_GLOBAL_KEY}"
 )
 
