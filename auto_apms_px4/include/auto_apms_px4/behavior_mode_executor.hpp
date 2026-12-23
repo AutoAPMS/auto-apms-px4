@@ -81,7 +81,8 @@ private:
  * built for the next activation.
  *
  * The behavior itself is built from standard AutoAPMS nodes, preferably the vehicle command nodes that talk to
- * PX4 directly (skill nodes such as GoTo additionally require the PX4 skills to be running).
+ * PX4 directly. Limitation: PX4 takes every command of a skill (nodes such as GoTo and SetActuators) for one of the
+ * pilot. The executor is then no longer in charge and the behavior ends, so do not use skills in its behaviors.
  * Before starting, the executor publishes its `VehicleCommand` source component on the global blackboard (under the
  * key configured via the `AUTO_APMS_PX4_SOURCE_COMPONENT_GLOBAL_KEY` compile definition) so that ownership-aware
  * nodes (e.g. `%SendCmdSetNavState`) can attribute their commands to the executor.
