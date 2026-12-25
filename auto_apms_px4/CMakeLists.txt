@@ -312,6 +312,12 @@ install(
 if(BUILD_TESTING)
   find_package(ament_cmake_copyright REQUIRED)
   ament_copyright()
+
+  auto_apms_behavior_tree_add_schema_test(
+    "behavior/relative_goto.xml"
+    "behavior/vehicle_command.xml"
+    "behavior/example.xml"
+  )
 endif()
 
 ament_package()

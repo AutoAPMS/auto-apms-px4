@@ -134,7 +134,8 @@ void BehaviorModeExecutor::onActivate()
   const auto executor_params = behavior_executor_.getExecutorParameters();
   try {
     behavior_executor_.startExecution(
-      std::move(next_tree_ptr_), executor_params.tick_rate, executor_params.groot2_port);
+      std::move(next_tree_ptr_), executor_params.tick_rate, executor_params.groot2_port,
+      executor_params.groot2_address);
   } catch (const std::exception & e) {
     RCLCPP_ERROR(node_.get_logger(), "Failed to start behavior: %s", e.what());
     onExecutionResult(ExecutionResult::ERROR);

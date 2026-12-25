@@ -215,9 +215,10 @@ private:
  * - `on_completion` / `on_failure` (string, dynamic): Reaction after the behavior succeeds/fails
  *   (`hold`, `rtl`, `land`, `disarm`, `complete`, `none`).
  * - `defer_failsafes` (bool, dynamic): Defer FMU failsafes while a behavior is running.
- * - `preload_behaviors` (string array, read only), `build_handler` (string), `tick_rate` (double), `groot2_port` (int):
- *   Standard behavior tree executor parameters consumed via inherited GenericTreeExecutorNode. `preload_behaviors` must
- *   name at least one behavior resource. The mode initially runs the last one.
+ * - `preload_behaviors` (string array, read only), `build_handler` (string), `tick_rate` (double), `groot2_port` (int),
+ *   `groot2_address` (string): Standard behavior tree executor parameters consumed via inherited
+ *   GenericTreeExecutorNode. `preload_behaviors` must name at least one behavior resource. The mode initially runs the
+ *   last one.
  *
  * This node disables GenericTreeExecutorNode's strict unkown parameter removal via
  * TreeExecutorNodeOptions so these behavior-specific parameters can coexist on the same node.
